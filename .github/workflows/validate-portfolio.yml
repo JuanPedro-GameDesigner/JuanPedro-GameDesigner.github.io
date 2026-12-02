@@ -1,0 +1,70 @@
+name: Validate published portfolio
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare published files with repository originals
+        run: |
+          set -euo pipefail
+          BASE=https://juanpedro-gamedesigner.github.io
+          git ls-files -- '*.html' assets script.js styles.css | while IFS= read -r f; do
+            curl --fail --silent --show-error --retry 2 "$BASE/$f" | cmp "$f" -
+            echo "MATCH $f"
+          done
+      - name: Install browser test dependency
+        run: npm install --prefix "$RUNNER_TEMP/qa" playwright
+      - name: Mobile layouts, navigation, galleries and video
+        run: |
+          node <<'JS'
+          const { chromium } = require(process.env.RUNNER_TEMP + '/qa/node_modules/playwright');
+          const assert = require('node:assert/strict');
+          const base = 'https://juanpedro-gamedesigner.github.io/';
+          const pages = ['index.html','outer-ring.html','realms-of-alurya.html','nerthus.html','100-days.html'];
+          (async () => {
+            const browser = await chromium.launch({channel:'chrome',headless:true});
+            try {
+              for (const viewport of [{width:390,height:844},{width:430,height:932}]) {
+                const context = await browser.newContext({viewport,isMobile:true,hasTouch:true,deviceScaleFactor:2});
+                const page = await context.newPage();
+                for (const file of pages) {
+                  const response = await page.goto(base + file);
+                  assert.equal(response.status(),200,file);
+                  const layout = await page.evaluate(() => ({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
+                  assert.equal(layout.width,viewport.width,file+' viewport');
+                  assert.ok(layout.scrollWidth <= layout.width,file+' horizontal overflow '+JSON.stringify(layout));
+                  await page.locator('.menu-toggle').tap();
+                  assert.ok(await page.locator('.site-nav').evaluate(x=>x.classList.contains('open')),file+' menu');
+                  await page.locator('.menu-toggle').tap();
+                  const gallery = page.locator('.lightbox-trigger');
+                  if (await gallery.count()) {
+                    await gallery.first().tap();
+                    assert.ok(await page.locator('#lightbox').evaluate(x=>x.classList.contains('open')),file+' gallery');
+                    await page.locator('.lightbox-close').tap();
+                  }
+                  if (file==='outer-ring.html') {
+                    const videos=page.locator('video');
+                    assert.equal(await videos.count(),14);
+                    for(let i=0;i<14;i++) {
+                      const video=videos.nth(i);
+                      await video.scrollIntoViewIfNeeded();
+                      const info=await video.evaluate(v=>({label:v.getAttribute('aria-label'),loop:v.loop,muted:v.muted,controls:v.controls}));
+                      assert.ok(info.controls);
+                      if(!info.loop) {await video.press('Space'); assert.equal(info.muted,false);}
+                      else {assert.equal(info.muted,true);}
+                      await page.waitForFunction(i=>{const v=document.querySelectorAll('video')[i];return v.currentTime>0&&!v.paused&&v.readyState>=2},i,{timeout:15000});
+                      console.log('PLAY '+viewport.width+' '+info.label+' loop='+info.loop+' muted='+info.muted);
+                    }
+                  }
+                  console.log('PASS '+viewport.width+'x'+viewport.height+' '+file+' layout/menu/gallery');
+                }
+                await context.close();
+              }
+            } finally {await browser.close();}
+          })().catch(error=>{console.error(error);process.exit(1)});
+          JS
