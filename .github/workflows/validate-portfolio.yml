@@ -43,6 +43,8 @@ jobs:
                   await page.locator('.menu-toggle').tap();
                   const gallery = page.locator('.lightbox-trigger');
                   if (await gallery.count()) {
+                    await gallery.first().evaluate(img=>img.parentElement.scrollIntoView({block:'center',behavior:'instant'}));
+                    await page.waitForFunction(()=>{const img=document.querySelector('.lightbox-trigger');return img.complete&&img.naturalWidth>0;},null,{timeout:15000});
                     await gallery.first().tap();
                     assert.ok(await page.locator('#lightbox').evaluate(x=>x.classList.contains('open')),file+' gallery');
                     await page.locator('.lightbox-close').tap();
@@ -52,6 +54,7 @@ jobs:
                     assert.equal(await videos.count(),14);
                     for(let i=0;i<14;i++) {
                       const video=videos.nth(i);
+                      console.log('TEST video '+viewport.width+' '+i);
                       await video.scrollIntoViewIfNeeded();
                       const info=await video.evaluate(v=>({label:v.getAttribute('aria-label'),loop:v.loop,muted:v.muted,controls:v.controls}));
                       assert.ok(info.controls);
