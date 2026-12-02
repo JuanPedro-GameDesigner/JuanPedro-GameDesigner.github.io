@@ -1,0 +1,29 @@
+name: Import verified portfolio v1.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify original ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.1 --repo "$GITHUB_REPOSITORY" --pattern JPR-Portfolio-v1.1.zip --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          echo '93a58e495e85a8b455a9c4e9a932da8fd9b0889a2e390a3ee61c659cb769ba58  JPR-Portfolio-v1.1.zip' | sha256sum --check
+          unzip -tq JPR-Portfolio-v1.1.zip
+      - name: Import unchanged files
+        run: |
+          mkdir -p "$RUNNER_TEMP/portfolio"
+          unzip -q "$RUNNER_TEMP/JPR-Portfolio-v1.1.zip" -d "$RUNNER_TEMP/portfolio"
+          rsync -a "$RUNNER_TEMP/portfolio/" ./
+          diff -qr "$RUNNER_TEMP/portfolio" . --exclude=.git --exclude=.github
+          git add --all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Import original portfolio v1.1 without changes'
+          git push origin main
